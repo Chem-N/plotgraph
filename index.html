@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Science Graph Plotter</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for graph rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* Custom scrollbar for a cleaner look */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; rounded: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans h-screen flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <header class="bg-blue-600 text-white p-4 shadow-md flex justify-between items-center z-10">
+        <div>
+            <h1 class="text-2xl font-bold flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                </svg>
+                Science Graph Plotter
+            </h1>
+            <p class="text-blue-100 text-sm">Input data, customize lines, and export for lab reports.</p>
+        </div>
+        <button onclick="downloadGraph()" class="bg-white text-blue-600 hover:bg-blue-50 px-4 py-2 rounded-lg font-semibold transition-colors flex items-center gap-2 shadow">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+            </svg>
+            Download Graph
+        </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden">
+        
+        <!-- Left Panel: Controls & Data Entry -->
+        <aside class="w-full md:w-1/3 lg:w-2/5 border-r border-slate-200 bg-white flex flex-col h-full overflow-hidden">
+            <!-- Tabs Header -->
+            <div class="flex border-b border-slate-200 bg-slate-50 shrink-0">
+                <button onclick="switchTab('plot')" id="tab-plot" class="flex-1 py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 focus:outline-none transition-colors">Data & Plotting</button>
+                <button onclick="switchTab('bestfit')" id="tab-bestfit" class="flex-1 py-3 text-sm font-bold text-slate-500 border-b-2 border-transparent hover:text-slate-700 focus:outline-none transition-colors">Best Fit Analysis</button>
+            </div>
+            
+            <!-- Scrollable Content Area -->
+            <div id="tabContent" class="p-4 overflow-y-auto flex-1 flex flex-col gap-6">
+                <!-- Injected via JS -->
+            </div>
+        </aside>
+
+        <!-- Right Panel: Graph Preview -->
+        <section class="w-full md:w-2/3 lg:w-3/5 bg-slate-100 p-6 flex flex-col items-center justify-center relative">
+            <div class="w-full h-full max-h-[800px] glass-panel rounded-2xl p-4 flex items-center justify-center">
+                <canvas id="myChart" class="w-full h-full"></canvas>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // --- State Management ---
+        let activeTab = 'plot';
+        let showEquation = true;
+        let showR2 = true;
+
+        let graphSettings = {
+            mainTitle: "Rate of Reaction",
+            xTitle: "Time (s)",
+            yTitle: "Volume of CO₂ (cm³)"
+        };
+
+        let datasets = [
+            {
+                id: generateId(),
+                name: "Trial 1 (1.0 M HCl)",
+                color: "#2563eb", // Blue
+                marker: "circle",
+                showLine: true,
+                showTrendline: false,
+                points: [
+                    { id: generateId(), x: 10, y: 110 },
+                    { id: generateId(), x: 11, y: 120 },
+                    { id: generateId(), x: 12, y: 132 },
+                    { id: generateId(), x: 13, y: 145 },
+                    { id: generateId(), x: 14, y: 153 }
+                ]
+            }
+        ];
+
+        let chartInstance = null;
+
+        // --- Utility Functions ---
+        function generateId() {
+            return Math.random().toString(36).substr(2, 9);
+        }
+
+        // --- Linear Regression (Line of Best Fit) ---
+        function calculateTrendline(points) {
+            if (points.length < 2) return null;
+            
+            let n = points.length;
+            let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+            
+            points.forEach(p => {
+                let x = parseFloat(p.x);
+                let y = parseFloat(p.y);
+                if(isNaN(x) || isNaN(y)) { n--; return; } // Skip invalid
+                sumX += x;
+                sumY += y;
+                sumXY += (x * y);
+                sumX2 += (x * x);
+            });
+
+            if (n < 2) return null;
+
+            let slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+            let intercept = (sumY - slope * sumX) / n;
+
+            // Calculate R-squared
+            let meanY = sumY / n;
+            let ssTot = 0, ssRes = 0;
+            points.forEach(p => {
+                let x = parseFloat(p.x);
+                let y = parseFloat(p.y);
+                if(isNaN(x) || isNaN(y)) return;
+                let predictedY = slope * x + intercept;
+                ssTot += Math.pow(y - meanY, 2);
+                ssRes += Math.pow(y - predictedY, 2);
+            });
+            let rSquared = ssTot === 0 ? 1 : (1 - (ssRes / ssTot));
+
+            // Find min and max X to draw the line
+            let validXs = points.map(p => parseFloat(p.x)).filter(x => !isNaN(x));
+            let minX = Math.min(...validXs);
+            let maxX = Math.max(...validXs);
+
+            return {
+                points: [
+                    { x: minX, y: slope * minX + intercept },
+                    { x: maxX, y: slope * maxX + intercept }
+                ],
+                stats: { slope, intercept, rSquared }
+            };
+        }
+
+        // --- Data Manipulation ---
+        function addDataset() {
+            const colors = ['#dc2626', '#16a34a', '#d97706', '#9333ea', '#db2777', '#0891b2'];
+            const randomColor = colors[datasets.length % colors.length];
+            
+            datasets.push({
+                id: generateId(),
+                name: `Trial ${datasets.length + 1}`,
+                color: randomColor,
+                marker: "cross",
+                showLine: true,
+                showTrendline: false,
+                points: [
+                    { id: generateId(), x: 0, y: 0 },
+                    { id: generateId(), x: 10, y: 10 }
+                ]
+            });
+            renderUI();
+            updateChart();
+        }
+
+        function removeDataset(datasetId) {
+            datasets = datasets.filter(d => d.id !== datasetId);
+            renderUI();
+            updateChart();
+        }
+
+        function addPoint(datasetId) {
+            const ds = datasets.find(d => d.id === datasetId);
+            if(ds) {
+                let nextX = "";
+                let len = ds.points.length;
+                if(len >= 2) {
+                    let diff = parseFloat(ds.points[len-1].x) - parseFloat(ds.points[len-2].x);
+                    if(!isNaN(diff)) nextX = parseFloat(ds.points[len-1].x) + diff;
+                }
+                ds.points.push({ id: generateId(), x: nextX, y: "" });
+                renderUI();
+            }
+        }
+
+        function removePoint(datasetId, pointId) {
+            const ds = datasets.find(d => d.id === datasetId);
+            if(ds) {
+                ds.points = ds.points.filter(p => p.id !== pointId);
+                renderUI();
+                updateChart();
+            }
+        }
+
+        function handleInput(event, datasetId, field, pointId = null) {
+            const ds = datasets.find(d => d.id === datasetId);
+            if(!ds) return;
+
+            if (pointId) {
+                const pt = ds.points.find(p => p.id === pointId);
+                if(pt) pt[field] = event.target.value;
+            } else {
+                if (field === 'showLine' || field === 'showTrendline') {
+                    ds[field] = event.target.checked;
+                } else {
+                    ds[field] = event.target.value;
+                }
+            }
+            updateChart();
+        }
+
+        function handleSettingInput(field, value) {
+            graphSettings[field] = value;
+            updateChart();
+        }
+
+        function switchTab(tab) {
+            activeTab = tab;
+            document.getElementById('tab-plot').className = activeTab === 'plot' 
+                ? 'flex-1 py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 focus:outline-none transition-colors' 
+                : 'flex-1 py-3 text-sm font-bold text-slate-500 border-b-2 border-transparent hover:text-slate-700 focus:outline-none transition-colors';
+            
+            document.getElementById('tab-bestfit').className = activeTab === 'bestfit' 
+                ? 'flex-1 py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 focus:outline-none transition-colors' 
+                : 'flex-1 py-3 text-sm font-bold text-slate-500 border-b-2 border-transparent hover:text-slate-700 focus:outline-none transition-colors';
+            
+            renderUI();
+        }
+
+        function toggleGlobal(field, event) {
+            if (field === 'showEquation') showEquation = event.target.checked;
+            if (field === 'showR2') showR2 = event.target.checked;
+            updateChart();
+        }
+
+        // --- UI Rendering ---
+        function renderUI() {
+            if (activeTab === 'plot') renderPlotTab();
+            else renderBestFitTab();
+        }
+
+        function renderPlotTab() {
+            const container = document.getElementById('tabContent');
+            
+            let html = `
+                <!-- Graph Settings -->
+                <section class="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                    <h2 class="text-lg font-bold mb-3 text-slate-700 border-b pb-2">Graph Settings</h2>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">Main Graph Title</label>
+                            <input type="text" value="${graphSettings.mainTitle}" oninput="handleSettingInput('mainTitle', this.value)" class="w-full px-3 py-2 border rounded shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-600 mb-1">X-Axis Title</label>
+                                <input type="text" value="${graphSettings.xTitle}" oninput="handleSettingInput('xTitle', this.value)" class="w-full px-3 py-2 border rounded shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-600 mb-1">Y-Axis Title</label>
+                                <input type="text" value="${graphSettings.yTitle}" oninput="handleSettingInput('yTitle', this.value)" class="w-full px-3 py-2 border rounded shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section>
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 class="text-lg font-bold text-slate-700">Data Series</h2>
+                        <button onclick="addDataset()" class="text-sm bg-blue-100 text-blue-700 hover:bg-blue-200 px-3 py-1 rounded font-medium transition-colors">
+                            + Add Line
+                        </button>
+                    </div>
+                    <div class="space-y-4">
+            `;
+
+            if(datasets.length === 0) {
+                html += `<p class="text-sm text-slate-500 italic p-4 text-center">No datasets. Click "+ Add Line" to begin.</p>`;
+            } else {
+                datasets.forEach((ds) => {
+                    html += `
+                        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                            <div class="bg-slate-50 border-b border-slate-200 p-3 flex justify-between items-center">
+                                <input type="text" value="${ds.name}" oninput="handleInput(event, '${ds.id}', 'name')" class="font-bold text-slate-700 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-500 focus:outline-none px-1 py-0.5 w-1/2">
+                                <button onclick="removeDataset('${ds.id}')" class="text-slate-400 hover:text-red-500 transition-colors" title="Remove Line">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg>
+                                </button>
+                            </div>
+                            <div class="p-3">
+                                <div class="flex flex-wrap gap-4 mb-4">
+                                    <div class="flex items-center gap-2">
+                                        <label class="text-xs font-medium text-slate-500">Color</label>
+                                        <input type="color" value="${ds.color}" oninput="handleInput(event, '${ds.id}', 'color')" class="w-8 h-8 rounded cursor-pointer border-0 p-0">
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <label class="text-xs font-medium text-slate-500">Marker</label>
+                                        <select onchange="handleInput(event, '${ds.id}', 'marker')" class="text-sm border rounded p-1 text-slate-700 bg-white">
+                                            <option value="circle" ${ds.marker === 'circle' ? 'selected' : ''}>Dot (Circle)</option>
+                                            <option value="crossRot" ${ds.marker === 'crossRot' ? 'selected' : ''}>Cross (X)</option>
+                                            <option value="triangle" ${ds.marker === 'triangle' ? 'selected' : ''}>Triangle</option>
+                                            <option value="rect" ${ds.marker === 'rect' ? 'selected' : ''}>Square</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap gap-4 mb-4 border-b pb-4 border-slate-100">
+                                     <label class="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                                        <input type="checkbox" ${ds.showLine ? 'checked' : ''} onchange="handleInput(event, '${ds.id}', 'showLine')" class="rounded text-blue-600">
+                                        Connect points with line
+                                    </label>
+                                </div>
+                                <table class="w-full text-sm text-left mb-2">
+                                    <thead class="text-xs text-slate-500 bg-slate-50">
+                                        <tr>
+                                            <th class="px-2 py-1 font-medium rounded-tl">X Value</th>
+                                            <th class="px-2 py-1 font-medium">Y Value</th>
+                                            <th class="px-1 py-1 w-8 rounded-tr"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${ds.points.map(pt => `
+                                            <tr class="border-b border-slate-50">
+                                                <td class="p-1"><input type="number" step="any" value="${pt.x}" oninput="handleInput(event, '${ds.id}', 'x', '${pt.id}')" class="w-full px-2 py-1 border rounded focus:border-blue-500 focus:outline-none"></td>
+                                                <td class="p-1"><input type="number" step="any" value="${pt.y}" oninput="handleInput(event, '${ds.id}', 'y', '${pt.id}')" class="w-full px-2 py-1 border rounded focus:border-blue-500 focus:outline-none"></td>
+                                                <td class="p-1 text-center">
+                                                    <button onclick="removePoint('${ds.id}', '${pt.id}')" class="text-slate-300 hover:text-red-500 font-bold px-1">&times;</button>
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                                <button onclick="addPoint('${ds.id}')" class="text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1 w-full justify-center py-1 mt-1 border border-dashed border-blue-200 rounded hover:bg-blue-50">
+                                    + Add Point
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            html += `</div></section>`;
+            container.innerHTML = html;
+        }
+
+        function renderBestFitTab() {
+            const container = document.getElementById('tabContent');
+            
+            let html = `
+                <section class="p-4 bg-slate-50 rounded-xl border border-slate-200 mb-2">
+                    <h2 class="text-lg font-bold mb-3 text-slate-700 border-b pb-2">Analysis Settings</h2>
+                    <div class="flex flex-col gap-3">
+                        <label class="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                            <input type="checkbox" ${showEquation ? 'checked' : ''} onchange="toggleGlobal('showEquation', event)" class="rounded text-blue-600 w-4 h-4">
+                            Display Equation on Graph (y = mx + c)
+                        </label>
+                        <label class="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                            <input type="checkbox" ${showR2 ? 'checked' : ''} onchange="toggleGlobal('showR2', event)" class="rounded text-blue-600 w-4 h-4">
+                            Display R² Value on Graph
+                        </label>
+                    </div>
+                </section>
+                
+                <section>
+                    <h2 class="text-lg font-bold text-slate-700 mb-3">Apply to Data Series</h2>
+                    <div class="space-y-3">
+            `;
+
+            if(datasets.length === 0) {
+                html += `<p class="text-sm text-slate-500 italic p-4 text-center">No datasets to analyze.</p>`;
+            } else {
+                datasets.forEach(ds => {
+                    html += `
+                        <div class="bg-white border border-slate-200 p-3 rounded-lg flex justify-between items-center shadow-sm">
+                            <div class="flex items-center gap-3">
+                                <div class="w-4 h-4 rounded-full" style="background-color: ${ds.color}"></div>
+                                <span class="font-medium text-slate-700">${ds.name}</span>
+                            </div>
+                            <label class="flex items-center gap-2 text-sm font-medium text-slate-600 cursor-pointer bg-slate-50 px-3 py-1.5 rounded border border-slate-200 hover:bg-slate-100 transition-colors">
+                                <input type="checkbox" ${ds.showTrendline ? 'checked' : ''} onchange="handleInput(event, '${ds.id}', 'showTrendline')" class="rounded text-blue-600 w-4 h-4">
+                                Enable Best Fit Line
+                            </label>
+                        </div>
+                    `;
+                });
+            }
+
+            html += `</div></section>`;
+            container.innerHTML = html;
+        }
+
+        // --- Custom Chart Plugins ---
+        
+        // 1. Draw solid white background for clean exporting
+        const backgroundPlugin = {
+            id: 'customCanvasBackgroundColor',
+            beforeDraw: (chart) => {
+                const ctx = chart.ctx;
+                ctx.save();
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, chart.width, chart.height);
+                ctx.restore();
+            }
+        };
+
+        // 2. Draw Zig-Zag axis break if scale is broken
+        const axisBreakPlugin = {
+            id: 'axisBreakPlugin',
+            afterDraw: (chart) => {
+                const ctx = chart.ctx;
+                const xAxis = chart.scales.x;
+                const yAxis = chart.scales.y;
+
+                ctx.save();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#64748b'; // slate-500
+                const size = 5;
+
+                // X-axis break
+                if (chart._xBreak) {
+                    const x1 = xAxis.getPixelForValue(chart._xBreak.val1);
+                    const x2 = xAxis.getPixelForValue(chart._xBreak.val2);
+                    const xMid = (x1 + x2) / 2;
+                    const y = yAxis.getPixelForValue(yAxis.min); 
+                    
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(xMid - size - 2, y - size - 2, size * 2 + 4, size * 2 + 4);
+
+                    ctx.beginPath();
+                    ctx.moveTo(xMid - size, y + size);
+                    ctx.lineTo(xMid - size/2, y - size);
+                    ctx.lineTo(xMid + size/2, y + size);
+                    ctx.lineTo(xMid + size, y - size);
+                    ctx.stroke();
+                }
+
+                // Y-axis break
+                if (chart._yBreak) {
+                    const y1 = yAxis.getPixelForValue(chart._yBreak.val1);
+                    const y2 = yAxis.getPixelForValue(chart._yBreak.val2);
+                    const yMid = (y1 + y2) / 2;
+                    const x = xAxis.getPixelForValue(xAxis.min); 
+                    
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(x - size - 2, yMid - size - 2, size * 2 + 4, size * 2 + 4);
+
+                    ctx.beginPath();
+                    ctx.moveTo(x - size, yMid + size);
+                    ctx.lineTo(x + size, yMid + size/2);
+                    ctx.lineTo(x - size, yMid - size/2);
+                    ctx.lineTo(x + size, yMid - size);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        };
+
+        // 3. Draw Best Fit Equations on Chart
+        const bestFitInfoPlugin = {
+            id: 'bestFitInfoPlugin',
+            afterDraw: (chart) => {
+                if (!showEquation && !showR2) return;
+                
+                const ctx = chart.ctx;
+                ctx.save();
+                ctx.font = '14px "Helvetica Neue", Helvetica, Arial, sans-serif';
+                ctx.textBaseline = 'top';
+                
+                let yOffset = chart.chartArea.top + 15;
+                let xOffset = chart.chartArea.left + 15;
+                
+                let textsToDraw = [];
+                
+                chart.data.datasets.forEach(ds => {
+                    if (ds.customStats) {
+                        let text = ds.label.replace(' (Best Fit)', '') + ': ';
+                        if (showEquation) {
+                            let sign = ds.customStats.intercept >= 0 ? '+' : '-';
+                            text += `y = ${ds.customStats.slope.toPrecision(4)}x ${sign} ${Math.abs(ds.customStats.intercept).toPrecision(4)}`;
+                        }
+                        if (showEquation && showR2) text += '  |  ';
+                        if (showR2) {
+                            text += `R² = ${ds.customStats.rSquared.toFixed(4)}`;
+                        }
+                        textsToDraw.push({ text, color: ds.borderColor });
+                    }
+                });
+
+                if (textsToDraw.length > 0) {
+                    let maxWidth = Math.max(...textsToDraw.map(t => ctx.measureText(t.text).width));
+                    
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                    ctx.strokeStyle = '#cbd5e1';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.roundRect(xOffset - 8, yOffset - 8, maxWidth + 16, textsToDraw.length * 20 + 10, 6);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    textsToDraw.forEach(item => {
+                        ctx.fillStyle = item.color;
+                        ctx.fillText(item.text, xOffset, yOffset);
+                        yOffset += 20;
+                    });
+                }
+                ctx.restore();
+            }
+        };
+
+        // --- Axis Break Logic for Chart Config ---
+        function checkAxisBreak(axis) {
+            if (axis.ticks.length < 2) return;
+            const step = axis.ticks[1].value - axis.ticks[0].value;
+            const firstTick = axis.ticks[0].value;
+            
+            // If the axis starts significantly above 0 (more than 1.5 steps away)
+            if (firstTick > 0 && firstTick >= step * 1.5) {
+                const fakeOrigin = firstTick - step;
+                axis.ticks.unshift({ value: fakeOrigin });
+                axis.min = fakeOrigin;
+                axis.chart[axis.id === 'x' ? '_xBreak' : '_yBreak'] = { val1: fakeOrigin, val2: firstTick };
+            } else {
+                axis.chart[axis.id === 'x' ? '_xBreak' : '_yBreak'] = null;
+                // Force origin to strictly 0 if it's close, preventing weird floating gaps
+                if (firstTick > 0 && firstTick <= step) {
+                    axis.min = 0;
+                    axis.ticks.unshift({ value: 0 });
+                }
+            }
+        }
+
+        function formatBreakTick(value, index, ticks) {
+            const breakInfo = this.chart[this.id === 'x' ? '_xBreak' : '_yBreak'];
+            
+            // If this is our calculated fake origin, forcefully label it as '0'
+            if (breakInfo && value === breakInfo.val1) return '0';
+            
+            // Otherwise, use the default numerical formatting
+            if (Chart.Ticks && Chart.Ticks.formatters && Chart.Ticks.formatters.numeric) {
+                return Chart.Ticks.formatters.numeric.apply(this, [value, index, ticks]);
+            }
+            return value;
+        }
+
+        // --- Chart Rendering ---
+        function updateChart() {
+            const ctx = document.getElementById('myChart').getContext('2d');
+            
+            let chartDatasets = [];
+
+            datasets.forEach(ds => {
+                let validData = ds.points
+                    .filter(p => p.x !== "" && p.y !== "" && !isNaN(p.x) && !isNaN(p.y))
+                    .map(p => ({ x: parseFloat(p.x), y: parseFloat(p.y) }))
+                    .sort((a, b) => a.x - b.x);
+
+                // Main dataset
+                chartDatasets.push({
+                    label: ds.name,
+                    data: validData,
+                    borderColor: ds.color,
+                    backgroundColor: ds.color,
+                    pointStyle: ds.marker,
+                    pointRadius: 6,
+                    pointHoverRadius: 8,
+                    showLine: ds.showLine,
+                    fill: false,
+                    tension: 0
+                });
+
+                // Trendline dataset
+                if (ds.showTrendline) {
+                    let trendlineData = calculateTrendline(validData);
+                    if (trendlineData) {
+                        chartDatasets.push({
+                            label: `${ds.name} (Best Fit)`,
+                            data: trendlineData.points,
+                            borderColor: ds.color,
+                            backgroundColor: ds.color,
+                            borderDash: [5, 5],
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            showLine: true,
+                            fill: false,
+                            tension: 0,
+                            customStats: trendlineData.stats // Passed to plugin
+                        });
+                    }
+                }
+            });
+
+            const config = {
+                type: 'scatter',
+                data: { datasets: chartDatasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: !!graphSettings.mainTitle,
+                            text: graphSettings.mainTitle,
+                            font: { size: 20, family: "'Helvetica Neue', 'Helvetica', 'Arial', sans-serif" },
+                            color: '#1e293b'
+                        },
+                        legend: {
+                            position: 'top',
+                            labels: { usePointStyle: true, padding: 20, font: { size: 13 } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => `(${context.parsed.x}, ${context.parsed.y})`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            position: 'bottom',
+                            afterBuildTicks: checkAxisBreak,
+                            ticks: { callback: formatBreakTick },
+                            title: {
+                                display: !!graphSettings.xTitle,
+                                text: graphSettings.xTitle,
+                                font: { size: 14, weight: 'bold' },
+                                color: '#475569'
+                            },
+                            grid: { color: '#e2e8f0' }
+                        },
+                        y: {
+                            type: 'linear',
+                            afterBuildTicks: checkAxisBreak,
+                            ticks: { callback: formatBreakTick },
+                            title: {
+                                display: !!graphSettings.yTitle,
+                                text: graphSettings.yTitle,
+                                font: { size: 14, weight: 'bold' },
+                                color: '#475569'
+                            },
+                            grid: { color: '#e2e8f0' }
+                        }
+                    },
+                    interaction: { mode: 'nearest', intersect: true }
+                },
+                plugins: [backgroundPlugin, axisBreakPlugin, bestFitInfoPlugin]
+            };
+
+            if (chartInstance) chartInstance.destroy();
+            chartInstance = new Chart(ctx, config);
+        }
+
+        // --- Export Feature ---
+        function downloadGraph() {
+            if (!chartInstance) return;
+            const canvas = document.getElementById('myChart');
+            const imageLink = document.createElement('a');
+            imageLink.download = 'Science_Graph.png';
+            imageLink.href = canvas.toDataURL('image/png', 1.0);
+            imageLink.click();
+        }
+
+        // --- Initialization ---
+        window.onload = () => {
+            renderUI();
+            updateChart();
+        };
+
+    </script>
+</body>
+</html>
